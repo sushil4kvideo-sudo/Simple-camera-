@@ -131,77 +131,79 @@ private fun LogViewerHeader(
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column {
-            Text(
-                text = "日志查看器",
-                color = Color.White,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "共 $logCount 条日志",
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 12.sp
-            )
-        }
-
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onCopyDiagnosis,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color(0xFF2196F3).copy(alpha = 0.2f)
+            Column {
+                Text(
+                    text = "日志查看器",
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
                 )
-            ) {
-                Icon(
-                    imageVector = AppIcons.ContentCopy,
-                    contentDescription = "Copy full crash diagnosis",
-                    tint = Color(0xFF64B5F6)
-                )
-            }
-
-            // 下载日志按钮
-            IconButton(
-                onClick = onDownload,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color(0xFF4CAF50).copy(alpha = 0.2f)
-                )
-            ) {
-                Icon(
-                    imageVector = AppIcons.Download,
-                    contentDescription = stringResource(R.string.log_download),
-                    tint = Color(0xFF4CAF50)
+                Text(
+                    text = "共 $logCount 条日志",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
                 )
             }
-
-            // 清空按钮
-            IconButton(
-                onClick = onClear,
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color(0xFFF44336).copy(alpha = 0.2f)
-                )
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Clear,
-                    contentDescription = "清空日志",
-                    tint = Color(0xFFF44336)
-                )
-            }
-
-            // 关闭按钮
             TextButton(onClick = onDismiss) {
                 Text(
                     text = "关闭",
                     color = Color.White,
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
+                )
+            }
+        }
+
+        // Keep the diagnostic actions on a separate row so smaller phones never clip them.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onCopyDiagnosis,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color(0xFF2196F3).copy(alpha = 0.2f),
+                ),
+            ) {
+                Icon(
+                    imageVector = AppIcons.ContentCopy,
+                    contentDescription = "Copy full crash diagnosis",
+                    tint = Color(0xFF64B5F6),
+                )
+            }
+            IconButton(
+                onClick = onDownload,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color(0xFF4CAF50).copy(alpha = 0.2f),
+                ),
+            ) {
+                Icon(
+                    imageVector = AppIcons.Download,
+                    contentDescription = stringResource(R.string.log_download),
+                    tint = Color(0xFF4CAF50),
+                )
+            }
+            IconButton(
+                onClick = onClear,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color(0xFFF44336).copy(alpha = 0.2f),
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Clear,
+                    contentDescription = "清空日志",
+                    tint = Color(0xFFF44336),
                 )
             }
         }
