@@ -108,9 +108,6 @@ android {
         buildConfig = true
     }
 
-    androidResources {
-        noCompress += "tflite"
-    }
 
     sourceSets {
         getByName("dev") {
@@ -215,8 +212,4 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
 
-    // LiteRT: Interpreter for CPU models, CompiledModel for GPU-accelerated models
-    implementation("com.google.ai.edge.litert:litert:2.3.2")
-    implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
-    implementation("com.google.ai.edge.litert:litert-support:2.3.2")
 }
