@@ -9744,6 +9744,22 @@ class Camera2Controller(private val context: Context) {
             val captureOptions = shot.photoCaptureOptions
             val captureBuilder = device.createCaptureRequest(captureOptions.template.camera2Value).apply {
                 addTarget(reader.surface)
+                if (reader.imageFormat == ImageFormat.JPEG) {
+                    val sensorOrientation = getActiveOpenCameraCharacteristics()
+                        ?.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                    val deviceOrientation = OrientationObserver.captureRotationDegrees
+                        .roundToInt()
+                        .let { ((it + 45) / 90 * 90).mod(360) }
+                    val relativeDeviceOrientation = if (isCurrentCameraFrontFacing()) {
+                        -deviceOrientation
+                    } else {
+                        deviceOrientation
+                    }
+                    val jpegOrientation = (sensorOrientation + relativeDeviceOrientation + 360).mod(360)
+                    set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation)
+                    set(CaptureRequest.JPEG_QUALITY, 95.toByte())
+                    PLog.d(TAG, "Camera2 JPEG orientation=$jpegOrientation, sensor=$sensorOrientation, device=$deviceOrientation")
+                }
                 // Xiaomi requires the YUV companion on stills. The binned RAW remains preview-only.
                 ultraHighResolutionCompanionReader?.surface?.let(::addTarget)
 
