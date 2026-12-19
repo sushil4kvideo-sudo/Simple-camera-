@@ -2831,7 +2831,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             ?: return
         val currentState = state.value
         val captureSize = currentState.currentCaptureSize
-        val rawCaptureEnabled = prefs.useRaw
+        val rawCaptureEnabled = false
         supervisorScope {
             val dcpPrewarmJob = if (rawCaptureEnabled) {
                 async {
@@ -3475,7 +3475,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             lensFacing = cameraController.getLensFacing(),
             deviceRotation = OrientationObserver.captureRotationDegrees.toInt(),
             blackBorderCrop = currentRawBlackBorderCrop(),
-            multipleExposure = multipleExposureState.enabled && !captureState.ultraHighResolutionEnabled,
+            multipleExposure = false,
             computationalDepthModel = computationalDepthModel,
         )
     }
@@ -4028,10 +4028,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setPhotoPreviewStabilizationEnabled(enabled: Boolean) {
-        cameraController.setPhotoPreviewStabilizationEnabled(enabled)
-        val resolvedEnabled = state.value.photoPreviewStabilizationEnabled
+        cameraController.setPhotoPreviewStabilizationEnabled(false)
         viewModelScope.launch {
-            userPreferencesRepository.update { photoPreviewStabilizationEnabled = resolvedEnabled }
+            userPreferencesRepository.update { photoPreviewStabilizationEnabled = false }
         }
     }
 
@@ -4942,16 +4941,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
      * 切换 RAW 格式拍摄
      */
     fun toggleRaw() {
-        val nextValue = !userPreferencesRepository.current.useRaw
-        setUseRaw(nextValue)
+        setUseRaw(false)
     }
 
     fun setUseRaw(useRaw: Boolean) {
-        viewModelScope.launch {
-            applyCameraFeatureUpdate(
-                CameraFeatureUpdate(useRaw = SettingValue(useRaw))
-            )
-        }
+        cameraController.setUseRaw(false)
+        userPreferencesRepository.updateAsync { this.useRaw = false }
     }
 
     fun setRawPreviewStream(stream: RawPreviewStream) {

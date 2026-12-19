@@ -50,6 +50,8 @@ android {
         }
     }
 
+    val useCiReleaseSigning = providers.gradleProperty("CI_RELEASE_SIGNING").orNull == "true"
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -59,7 +61,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // CI test APKs use the checked-in Android debug key so packaging does not depend on a
+            // private release keystore secret. Local release builds keep the configured release key.
+            signingConfig = if (useCiReleaseSigning) signingConfigs.getByName("debug") else signingConfigs.getByName("release")
         }
     }
 
