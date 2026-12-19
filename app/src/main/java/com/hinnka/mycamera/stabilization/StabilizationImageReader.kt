@@ -19,6 +19,16 @@ internal class StabilizationImageReader(
 ) : AutoCloseable {
     private val lock = Any()
     private val reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, maxImages)
+
+    init {
+        val nominalFrameBytes = width.toLong() * height.toLong() * 3L / 2L
+        val nominalBudgetMiB = nominalFrameBytes * maxImages / (1024L * 1024L)
+        PLog.i(
+            "StabilizationImageReader",
+            "Created ${width}x${height} YUV reader: maxImages=$maxImages, " +
+                "nominal acquired-buffer budget~${nominalBudgetMiB}MiB",
+        )
+    }
     val surface = reader.surface
     private var acquiredImageCount = 0
     private var availabilityHandler: Handler? = null

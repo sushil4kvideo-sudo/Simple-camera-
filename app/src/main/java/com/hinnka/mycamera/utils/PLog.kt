@@ -117,6 +117,7 @@ object PLog {
         )
 
         logQueue.offer(entry)
+        CrashDiagnostics.recordLog(entry)
         DngCaptureDiagnostics.record(
             entry.timestamp,
             level.name,

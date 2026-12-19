@@ -1,5 +1,7 @@
 package com.hinnka.mycamera.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.os.Environment
@@ -12,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +30,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hinnka.mycamera.R
 import com.hinnka.mycamera.utils.PLog
+import com.hinnka.mycamera.utils.CrashDiagnostics
 import com.hinnka.mycamera.ui.icons.AppIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,10 +75,16 @@ fun LogViewerDialog(
                 // 标题栏
                 LogViewerHeader(
                     logCount = logs.size,
+                    onCopyDiagnosis = {
+                        val report = CrashDiagnostics.buildCopyReport(context)
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Photon camera diagnosis", report))
+                        Toast.makeText(context, "Full camera diagnosis copied", Toast.LENGTH_SHORT).show()
+                    },
                     onDownload = {
                         coroutineScope.launch {
                             val fileName = withContext(Dispatchers.IO) {
-                                downloadLogs(context, PLog.getFormattedLogs(context)).getOrNull()
+                                downloadLogs(context, CrashDiagnostics.buildCopyReport(context)).getOrNull()
                             }
                             val message = if (fileName != null) {
                                 downloadSuccessMessage.format(fileName)
@@ -117,6 +127,7 @@ fun LogViewerDialog(
 @Composable
 private fun LogViewerHeader(
     logCount: Int,
+    onCopyDiagnosis: () -> Unit,
     onDownload: () -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit
@@ -145,6 +156,19 @@ private fun LogViewerHeader(
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            IconButton(
+                onClick = onCopyDiagnosis,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = Color(0xFF2196F3).copy(alpha = 0.2f)
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ContentCopy,
+                    contentDescription = "Copy full crash diagnosis",
+                    tint = Color(0xFF64B5F6)
+                )
+            }
+
             // 下载日志按钮
             IconButton(
                 onClick = onDownload,

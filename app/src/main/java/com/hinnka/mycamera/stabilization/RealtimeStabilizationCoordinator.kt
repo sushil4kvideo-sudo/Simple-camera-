@@ -235,6 +235,10 @@ class RealtimeStabilizationCoordinator(context: Context) {
     private var activeSessionCount = 0
     private var nextSessionId = 1L
     private var sensorThread: HandlerThread? = null
+    private var feederThread: HandlerThread? = null
+    private var feederHandler: Handler? = null
+    private val feederDrainScheduled = AtomicBoolean(false)
+    private val feederDrainRequested = AtomicBoolean(false)
     private var nativeFrameWidth = 0
     private var nativeFrameHeight = 0
     private var nativeStrength = 0f
@@ -345,8 +349,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
                 while (pendingGyroSamples.size > MAX_PENDING_GYRO_COUNT) {
                     pendingGyroSamples.removeFirst()
                 }
-                feedGyroThroughBoundaryLocked()
-                drainFramesLocked(lastFrameBoundaryNs)
+                scheduleFeederDrainLocked()
             }
         }
 
@@ -585,7 +588,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
             frameMetadata[timestampNs] = metadata
             latestMetadataTimestampNs = maxOf(latestMetadataTimestampNs, timestampNs)
             trimOldest(frameMetadata, MAX_METADATA_COUNT)
-            drainFramesLocked(lastFrameBoundaryNs)
+            scheduleFeederDrainLocked()
         }
     }
 
@@ -675,6 +678,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
         }
 
         if (activeSessions.isNotEmpty()) {
+            stopFeederThreadLocked()
             PLog.i(
                 TAG,
                 "MGC EIS reconfiguring from ${nativeFrameWidth}x${nativeFrameHeight}@$nativeStrength,lookahead=$nativeLookaheadFrames " +
@@ -709,6 +713,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
         nativeFrameHeight = frameHeight
         nativeStrength = strength
         nativeLookaheadFrames = normalizedLookahead
+        ensureFeederThreadLocked()
         if (sensorThread == null) {
             val thread = HandlerThread("Photon-MGC-EIS-Gyro").apply { start() }
             val registered = sensorManager.registerListener(
@@ -720,6 +725,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
             )
             if (!registered) {
                 thread.quitSafely()
+                stopFeederThreadLocked()
                 nativeEngine.stop()
                 nativeFrameWidth = 0
                 nativeFrameHeight = 0
@@ -748,6 +754,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
             sensorManager.unregisterListener(sensorListener)
             sensorThread?.quitSafely()
             sensorThread = null
+            stopFeederThreadLocked()
             nativeEngine.stop()
             nativeFrameWidth = 0
             nativeFrameHeight = 0
@@ -839,6 +846,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
         sensorManager.unregisterListener(sensorListener)
         sensorThread?.quitSafely()
         sensorThread = null
+        stopFeederThreadLocked()
         nativeEngine.stop()
         nativeFrameWidth = 0
         nativeFrameHeight = 0
@@ -873,9 +881,95 @@ class RealtimeStabilizationCoordinator(context: Context) {
         if (lastProcessedGyroTimestampNs == 0L) {
             lastProcessedGyroTimestampNs = initialSourceTimestampNs
         }
-        feedGyroThroughBoundaryLocked()
         frameBoundaries.add(timestampNs)
-        drainFramesLocked(timestampNs)
+        scheduleFeederDrainLocked()
+    }
+
+    private fun ensureFeederThreadLocked() {
+        if (feederThread != null) return
+        val thread = HandlerThread("Photon-MGC-EIS-Feeder").apply { start() }
+        feederThread = thread
+        feederHandler = Handler(thread.looper)
+        PLog.i(TAG, "MGC native feeder moved to dedicated worker thread")
+    }
+
+    /**
+     * Camera2 and sensor callbacks only enqueue timestamped input. Native frame work is serialized
+     * on this worker so a slow MGC frame cannot monopolize the Camera2 callback or gyro thread.
+     */
+    private fun scheduleFeederDrainLocked() {
+        if (activeSessionCount <= 0) return
+        feederDrainRequested.set(true)
+        if (!feederDrainScheduled.compareAndSet(false, true)) return
+        val handler = feederHandler
+        if (handler == null) {
+            feederDrainScheduled.set(false)
+            return
+        }
+        val posted = handler.post {
+            try {
+                while (feederDrainRequested.getAndSet(false)) {
+                    synchronized(lock) {
+                        if (activeSessionCount > 0) {
+                            feedGyroThroughBoundaryLocked()
+                            drainFramesLocked(lastFrameBoundaryNs)
+                        }
+                    }
+                }
+            } catch (error: Throwable) {
+                handleFeederFailure(error)
+            } finally {
+                feederDrainScheduled.set(false)
+                if (feederDrainRequested.get()) {
+                    synchronized(lock) { scheduleFeederDrainLocked() }
+                }
+            }
+        }
+        if (!posted) {
+            feederDrainRequested.set(false)
+            feederDrainScheduled.set(false)
+            PLog.w(TAG, "MGC native feeder worker rejected a drain task")
+        }
+    }
+
+    private fun handleFeederFailure(error: Throwable) {
+        PLog.e(TAG, "MGC native feeder failed; switching to platform stabilization fallback", error)
+        val callbacks = synchronized(lock) {
+            val pendingCallbacks = activeSessions.values.toList()
+            sensorManager.unregisterListener(sensorListener)
+            sensorThread?.quitSafely()
+            sensorThread = null
+            stopFeederThreadLocked()
+            nativeEngine.stop()
+            nativeFrameWidth = 0
+            nativeFrameHeight = 0
+            nativeStrength = 0f
+            nativeLookaheadFrames = DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
+            activeSessionCount = 0
+            resetFeederLocked()
+            pendingCallbacks
+        }
+        callbacks.forEach { callback ->
+            try {
+                callback?.invoke()
+            } catch (callbackError: RuntimeException) {
+                PLog.w(TAG, "MGC fallback frame callback failed: ${callbackError.message}")
+            }
+        }
+        try {
+            onEnhancedStabilizationUnavailable?.invoke()
+        } catch (callbackError: RuntimeException) {
+            PLog.w(TAG, "MGC fallback notification failed: ${callbackError.message}")
+        }
+    }
+
+    private fun stopFeederThreadLocked() {
+        feederHandler?.removeCallbacksAndMessages(null)
+        feederHandler = null
+        feederThread?.quitSafely()
+        feederThread = null
+        feederDrainRequested.set(false)
+        feederDrainScheduled.set(false)
     }
 
     private fun feedGyroThroughBoundaryLocked() {
