@@ -1,4 +1,4 @@
-name: Android Release Build
+name: Android Default APK Build
 
 on:
   pull_request:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   verify:
-    name: Camera2 debug compile
+    name: Default debug compile
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -35,23 +35,12 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Compile and assemble debug APK
+      - name: Compile and assemble default debug
         run: ./gradlew :app:compileDefaultDebugKotlin :app:assembleDefaultDebug --console=plain
 
   build:
-    name: Build ${{ matrix.channel }} release
+    name: Build default release APK
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        include:
-          - channel: default
-            variant: Default
-          - channel: samsung
-            variant: Samsung
-          - channel: meitu
-            variant: Meitu
     steps:
       - uses: actions/checkout@v4
 
@@ -69,9 +58,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build release APK
+      - name: Build default release APK
         env:
-          BUILD_VARIANT: ${{ matrix.variant }}
           COLD_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_build }}
           ORG_GRADLE_PROJECT_CI_RELEASE_SIGNING: "true"
         run: |
@@ -79,7 +67,7 @@ jobs:
           if [[ "$COLD_BUILD" == true ]]; then
             build_cache_option=--no-build-cache
           fi
-          ./gradlew ":app:assemble${BUILD_VARIANT}Release" "$build_cache_option" \
+          ./gradlew :app:assembleDefaultRelease "$build_cache_option" \
             --console=plain --profile \
             -Dcom.android.tools.r8.printtimes=true \
             -Pkotlin.build.report.output=file \
@@ -89,45 +77,41 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-reports-${{ matrix.channel }}
+          name: build-reports-default
           path: |
             build/reports/profile/
             build/reports/kotlin-build/
             app/build/reports/kotlin-build/
           retention-days: 7
 
-      - name: Save release APK
+      - name: Save default release APK
         uses: actions/upload-artifact@v4
         with:
-          name: release-apk-${{ matrix.channel }}
-          path: app/build/outputs/apk/${{ matrix.channel }}/release/*.apk
+          name: release-apk-default
+          path: app/build/outputs/apk/default/release/*.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   publish:
-    name: Publish all release APKs
+    name: Publish default APK
     needs: build
     if: github.event_name == 'release' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download release APKs
+      - name: Download default APK
         uses: actions/download-artifact@v4
         with:
-          pattern: release-apk-*
-          path: release-apks
-          merge-multiple: true
+          name: release-apk-default
+          path: release-apk
 
-      - name: Upload Release APKs to GitHub Release
+      - name: Upload default APK to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name }}
           fail_on_unmatched_files: true
-          files: |
-            release-apks/app-default-release.apk
-            release-apks/app-samsung-release.apk
-            release-apks/app-meitu-release.apk
+          files: release-apk/app-default-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
