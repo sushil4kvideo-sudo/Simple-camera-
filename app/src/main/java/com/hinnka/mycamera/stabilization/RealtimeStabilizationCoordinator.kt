@@ -862,13 +862,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
         nativeLookaheadFrames = DEFAULT_VIDEO_STABILIZATION_LOOKAHEAD
         activeSessionCount = 0
         resetFeederLocked()
-        frameReadyCallbacks.forEach { callback ->
-            try {
-                callback?.invoke()
-            } catch (error: RuntimeException) {
-                PLog.w(TAG, "MGC fallback callback failed: ${error.message}")
-            }
-        }
+        dispatchFrameReadyCallbacksLocked(frameReadyCallbacks)
         try {
             onEnhancedStabilizationUnavailable?.invoke()
         } catch (error: RuntimeException) {
@@ -1118,17 +1112,30 @@ class RealtimeStabilizationCoordinator(context: Context) {
         }
     }
 
+    /** Queue renderer notifications so user callbacks never run while the coordinator lock is held. */
+    private fun dispatchFrameReadyCallbacksLocked(callbacks: List<(() -> Unit)?>) {
+        val pending = callbacks.filterNotNull()
+        if (pending.isEmpty()) return
+        val handler = feederHandler
+        if (handler == null || !handler.post {
+                pending.forEach { callback ->
+                    try {
+                        callback.invoke()
+                    } catch (error: RuntimeException) {
+                        PLog.w(TAG, "MGC frame-ready callback failed: ${error.message}")
+                    }
+                }
+            }
+        ) {
+            PLog.w(TAG, "MGC frame-ready notification could not be queued")
+        }
+    }
+
     private fun appendNativeResultLocked(result: MgcEisNativeEngine.FrameResult) {
         resultSequence += 1L
         nativeResults.addLast(SequencedNativeResult(resultSequence, result))
         while (nativeResults.size > MAX_RESULT_COUNT) nativeResults.removeFirst()
-        activeSessions.values.forEach { callback ->
-            try {
-                callback?.invoke()
-            } catch (error: RuntimeException) {
-                PLog.w(TAG, "MGC frame-ready callback failed: ${error.message}")
-            }
-        }
+        dispatchFrameReadyCallbacksLocked(activeSessions.values.toList())
     }
 
     private fun nextNativeResult(afterSequence: Long, throughSequence: Long): SequencedNativeResult? =
