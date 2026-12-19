@@ -3685,6 +3685,17 @@ object GalleryManager {
     ) {
         // 根据图像格式处理
         when (val format = image.format) {
+            ImageFormat.JPEG -> {
+                saveJpegPhoto(
+                    context = context,
+                    photoId = photoId,
+                    image = image,
+                    shouldAutoSave = shouldAutoSave,
+                    photoProcessor = photoProcessor,
+                    photoQuality = photoQuality,
+                )
+            }
+
             ImageFormat.YUV_420_888, ImageFormat.YCBCR_P010, ImageFormat.NV21 -> {
                 saveYuvPhoto(
                     context,
@@ -3728,6 +3739,80 @@ object GalleryManager {
             else -> {
                 PLog.e(TAG, "Unsupported image format: $format")
             }
+        }
+    }
+
+    /**
+     * Saves the JPEG produced by Camera2 directly, bypassing the computational YUV/RAW capture
+     * path. Existing gallery export/editing remains available after the original image is saved.
+     */
+    private suspend fun saveJpegPhoto(
+        context: Context,
+        photoId: String,
+        image: SafeImage,
+        shouldAutoSave: Boolean,
+        photoProcessor: PhotoProcessor,
+        photoQuality: Int,
+    ) = withContext(Dispatchers.IO) {
+        try {
+            val plane = image.image.planes.firstOrNull()
+                ?: throw IOException("Camera2 JPEG image has no data plane")
+            val source = plane.buffer.duplicate()
+            if (source.remaining() < 4) {
+                throw IOException("Camera2 returned an empty JPEG buffer")
+            }
+
+            val photoDir = getPhotoDir(context, photoId)
+            if (!photoDir.exists() && !photoDir.mkdirs()) {
+                throw IOException("Unable to create photo directory for $photoId")
+            }
+            val photoFile = File(photoDir, PHOTO_FILE)
+            val tempFile = File(photoDir, "camera2_capture_${System.nanoTime()}.tmp")
+            FileOutputStream(tempFile).use { output ->
+                val chunk = ByteArray(64 * 1024)
+                while (source.hasRemaining()) {
+                    val count = minOf(source.remaining(), chunk.size)
+                    source.get(chunk, 0, count)
+                    output.write(chunk, 0, count)
+                }
+                output.fd.sync()
+            }
+
+            if (photoFile.exists() && !photoFile.delete()) {
+                tempFile.delete()
+                throw IOException("Unable to replace pending gallery image for $photoId")
+            }
+            if (!tempFile.renameTo(photoFile)) {
+                tempFile.delete()
+                throw IOException("Unable to publish Camera2 JPEG for $photoId")
+            }
+
+            val metadata = loadMetadata(context, photoId)
+                ?: throw IOException("Photo metadata is unavailable for $photoId")
+            markProcessingPhotoDisplayReady(photoId, photoFile, metadata)
+            updateThumbnail(context, photoId, photoProcessor, metadata)
+
+            if (shouldAutoSave) {
+                val exported = exportPhoto(
+                    context = context,
+                    id = photoId,
+                    photoProcessor = photoProcessor,
+                    metadata = metadata,
+                    sharpeningValue = 0f,
+                    noiseReductionValue = 0f,
+                    chromaNoiseReductionValue = 0f,
+                    photoQuality = photoQuality,
+                )
+                if (!exported) {
+                    PLog.e(TAG, "Camera2 JPEG saved internally but automatic export failed: $photoId")
+                }
+            }
+            PLog.i(TAG, "Saved direct Camera2 JPEG: $photoId (${photoFile.length()} bytes)")
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            PLog.e(TAG, "Failed to save direct Camera2 JPEG: $photoId", error)
+        } finally {
+            image.close()
         }
     }
 

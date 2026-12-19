@@ -433,17 +433,18 @@ data class CameraState(
             (isRawCaptureEnabled && rawAdaptiveMeteringEnabled) ||
             (supportsManualSensorExposure && !isAutoExposure && (isIsoAuto || isShutterSpeedAuto))
 
+    // This build intentionally uses the platform Camera2 still pipeline only.
     val isRawCaptureEnabled: Boolean
-        get() = captureMode.isPhoto && (ultraHighResolutionEnabled || (useRaw && isRawSupported))
+        get() = false
 
     val isProfessionalMode: Boolean
-        get() = isRawCaptureEnabled
+        get() = false
 
     val isLivePhotoEnabled: Boolean
-        get() = captureMode.isPhoto && useLivePhoto && !ultraHighResolutionEnabled
+        get() = false
 
     val isPhotoPreviewStabilizationEnabled: Boolean
-        get() = photoPreviewStabilizationEnabled && !ultraHighResolutionEnabled
+        get() = false
 
     val isApertureAdjustable: Boolean
         get() = availableApertures.size > 1
@@ -475,12 +476,7 @@ data class CameraState(
         get() = isIsoAuto && isShutterSpeedAuto && isApertureAuto
 
     val isMultiFrameEnabled: Boolean
-        get() = if (ultraHighResolutionEnabled) {
-            normalizedUltraHighResolutionFrameCount > 1
-        } else {
-            multiFrameOutputScale != null &&
-                (!useRaw || (isRawSupported && isRawMultiFrameSupported && normalizedHdrPlusFrameCount > 1))
-        }
+        get() = false
 
     private val currentSensorSizeKey: String?
         get() = getCurrentCameraInfo()?.sensorSizeGroup?.key
@@ -511,29 +507,22 @@ data class CameraState(
 
     /** Whether capture itself needs a Camera2 multi-request sequence. */
     val requiresMultiFrameCaptureSequence: Boolean
-        get() = isMultiFrameEnabled && activeMultiFrameCount > 1
+        get() = false
 
     val isJpgMaxEnabled: Boolean
-        get() = isMultiFrameEnabled && !useRaw && !ultraHighResolutionEnabled
+        get() = false
 
     val isJpgMaxHdrEnabled: Boolean
-        get() = isJpgMaxEnabled && useJpgMaxHdrComposition
+        get() = false
 
     val isRawMaxEnabled: Boolean
-        get() = isMultiFrameEnabled && (useRaw || ultraHighResolutionEnabled)
+        get() = false
 
     val isHdrPlusBracketExposureEnabled: Boolean
-        get() = !ultraHighResolutionEnabled && isRawMaxEnabled && hdrPlusBracketExposureEnabled
+        get() = false
 
     val activeMultiFrameCount: Int
-        get() = when {
-            ultraHighResolutionEnabled -> normalizedUltraHighResolutionFrameCount
-            isJpgMaxEnabled -> MultiFrameConfig.normalizeDenoiseFrameCount(
-                jpgMultiFrameDenoiseFrameCount
-            )
-            isRawMaxEnabled -> normalizedHdrPlusFrameCount
-            else -> 1
-        }
+        get() = 1
 
     /**
      * 获取当前相机信息

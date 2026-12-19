@@ -3327,11 +3327,8 @@ class Camera2Controller(private val context: Context) {
                 val variant = profile?.variants?.firstOrNull {
                     failedUltraHighResolutionVariants[openCameraId]?.contains(it) != true
                 }
-                ultraHighResolutionAttempt = if (captureMode == CaptureMode.PHOTO &&
-                    _state.value.ultraHighResolutionEnabled && profile != null && variant != null
-                ) {
-                    UltraHighResolutionAttempt(openCameraId, profile, variant)
-                } else null
+                // The simple Camera2 build does not create computational/RAW capture sessions.
+                ultraHighResolutionAttempt = null
 
                 PLog.i(
                     TAG, "Camera characteristics cached - selected=$cameraId, open=$openCameraId, " +
@@ -3365,11 +3362,12 @@ class Camera2Controller(private val context: Context) {
 
                 _state.update { currentState ->
                     currentState.copy(
-                        useRaw = requestedRawCaptureEnabled,
-                        isRawSupported = isRawSupported,
-                        ultraHighResolutionSupported = variant != null,
-                        ultraHighResolutionEnabled = ultraHighResolutionAttempt != null,
-                        isP010Supported = isP010Supported,
+                        useRaw = false,
+                        isRawSupported = false,
+                        ultraHighResolutionSupported = false,
+                        ultraHighResolutionEnabled = false,
+                        isP010Supported = false,
+                        photoPreviewStabilizationEnabled = false,
                         availableNrModes = selectableNrModes,
                         currentPreviewSize = previewSize,
                         currentCaptureSize = if (captureMode == CaptureMode.VIDEO) {
@@ -3409,7 +3407,7 @@ class Camera2Controller(private val context: Context) {
             if (captureMode.isPhoto) {
                 val aspectRatio = state.value.aspectRatio
                 val ultraProfile = ultraHighResolutionAttempt?.profile
-                val effectivelyUseRaw = requestedRawCaptureEnabled && isRawSupported
+                val effectivelyUseRaw = false
                 val openCharacteristics = getCameraCharacteristicsCached(openCameraId)
                 var outputCameraIdForStreams = outputPhysicalCameraId ?: openCameraId
                 var outputCharacteristicsForStreams = if (outputCameraIdForStreams == openCameraId) {
@@ -3422,17 +3420,15 @@ class Camera2Controller(private val context: Context) {
                 } else {
                     null
                 }
-                val wantsP010 = !effectivelyUseRaw &&
-                        isP010Supported &&
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                        state.value.useP010
+                val wantsP010 = false
                 var captureFormat = if (ultraProfile != null) {
                     ultraProfile.rawFormat
                 } else if (rawOutput != null) {
                     rawOutput.format
-                } else if (wantsP010 && isOutputFormatAdvertised(outputCharacteristicsForStreams, ImageFormat.YCBCR_P010)) {
-                    ImageFormat.YCBCR_P010
+                } else if (isOutputFormatAdvertised(outputCharacteristicsForStreams, ImageFormat.JPEG)) {
+                    ImageFormat.JPEG
                 } else {
+                    // Camera2 YUV fallback for unusual HALs that do not advertise JPEG output.
                     ImageFormat.YUV_420_888
                 }
                 if (outputPhysicalCameraId != null && isPhysicalOutputProfileFailed(outputPhysicalCameraId, captureFormat)) {
@@ -3448,7 +3444,11 @@ class Camera2Controller(private val context: Context) {
                     outputCameraIdForStreams = openCameraId
                     outputCharacteristicsForStreams = openCharacteristics
                     rawOutput = null
-                    captureFormat = ImageFormat.YUV_420_888
+                    captureFormat = if (isOutputFormatAdvertised(openCharacteristics, ImageFormat.JPEG)) {
+                        ImageFormat.JPEG
+                    } else {
+                        ImageFormat.YUV_420_888
+                    }
                 }
                 previewSize = ultraProfile?.previewSize
                     ?: CameraUtils.getFixedPreviewSize(outputCharacteristicsForStreams, aspectRatio)
@@ -6580,9 +6580,17 @@ class Camera2Controller(private val context: Context) {
         enabled: Boolean,
         reconfigureCaptureOutputIfNeeded: Boolean = true
     ) {
-        requestedRawCaptureEnabled = enabled
-        _state.update { it.copy(useRaw = enabled) }
-        PLog.d(TAG, "RAW 格式拍照: $enabled")
+        requestedRawCaptureEnabled = false
+        _state.update {
+            it.copy(
+                useRaw = false,
+                isRawSupported = false,
+                ultraHighResolutionSupported = false,
+                ultraHighResolutionEnabled = false,
+                photoPreviewStabilizationEnabled = false,
+            )
+        }
+        PLog.d(TAG, "RAW/Ultra HD photo engine disabled; using Camera2 JPEG")
 
         if (!reconfigureCaptureOutputIfNeeded) return
 
@@ -8369,35 +8377,9 @@ class Camera2Controller(private val context: Context) {
     }
 
     fun setPhotoPreviewStabilizationEnabled(enabled: Boolean) {
-        if (_state.value.ultraHighResolutionEnabled) {
-            _state.update { it.copy(photoPreviewStabilizationEnabled = enabled) }
-            return
-        }
-        if (enabled && cameraDevice != null &&
-            !realtimeStabilizationCoordinator.isCurrentCameraSupported
-        ) {
-            if (_state.value.photoPreviewStabilizationEnabled) {
-                _state.value = _state.value.copy(
-                    photoPreviewStabilizationEnabled = false
-                )
-            }
-            PLog.e(TAG, "Photo preview stabilization rejected: current camera is unsupported")
-            notifyEnhancedStabilizationUnavailable(
-                EnhancedStabilizationFallback.PhotoPreview
-            )
-            return
-        }
-        if (_state.value.photoPreviewStabilizationEnabled == enabled) return
-        _state.value = _state.value.copy(photoPreviewStabilizationEnabled = enabled)
-        if (_state.value.captureMode.isPhoto &&
-            cameraDevice != null && previewSurface != null
-        ) {
-            createPreviewSession(openGeneration = cameraOpenGeneration)
-            return
-        }
-        previewRequestBuilder?.apply {
-            applyBaseCameraSettings(this, isCapture = false)
-            updatePreview()
+        // MGC algorithmic stabilization is reserved exclusively for VIDEO / EIS+.
+        if (_state.value.photoPreviewStabilizationEnabled) {
+            _state.update { it.copy(photoPreviewStabilizationEnabled = false) }
         }
     }
 
@@ -8590,8 +8572,7 @@ class Camera2Controller(private val context: Context) {
     private fun shouldUseAlgorithmicStabilization(): Boolean {
         val state = _state.value
         return when (state.captureMode) {
-            CaptureMode.PHOTO, CaptureMode.PORTRAIT -> state.isPhotoPreviewStabilizationEnabled &&
-                realtimeStabilizationCoordinator.isCurrentCameraSupported
+            CaptureMode.PHOTO, CaptureMode.PORTRAIT -> false
             CaptureMode.VIDEO -> shouldUseVideoEnhancedStabilization()
         }
     }
