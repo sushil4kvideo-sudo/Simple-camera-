@@ -689,7 +689,6 @@ class RealtimeStabilizationCoordinator(context: Context) {
         }
 
         if (activeSessions.isNotEmpty()) {
-            stopFeederThreadLocked()
             PLog.i(
                 TAG,
                 "MGC EIS reconfiguring from ${nativeFrameWidth}x${nativeFrameHeight}@$nativeStrength,lookahead=$nativeLookaheadFrames " +
@@ -736,8 +735,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
             )
             if (!registered) {
                 thread.quitSafely()
-                stopFeederThreadLocked()
-                nativeEngine.stop()
+                    nativeEngine.stop()
                 nativeFrameWidth = 0
                 nativeFrameHeight = 0
                 nativeStrength = 0f
@@ -765,7 +763,6 @@ class RealtimeStabilizationCoordinator(context: Context) {
             sensorManager.unregisterListener(sensorListener)
             sensorThread?.quitSafely()
             sensorThread = null
-            stopFeederThreadLocked()
             nativeEngine.stop()
             nativeFrameWidth = 0
             nativeFrameHeight = 0
@@ -858,7 +855,6 @@ class RealtimeStabilizationCoordinator(context: Context) {
         sensorManager.unregisterListener(sensorListener)
         sensorThread?.quitSafely()
         sensorThread = null
-        stopFeederThreadLocked()
         nativeEngine.stop()
         nativeFrameWidth = 0
         nativeFrameHeight = 0
@@ -902,7 +898,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
         val thread = HandlerThread("Photon-MGC-EIS-Feeder").apply { start() }
         feederThread = thread
         feederHandler = Handler(thread.looper)
-        PLog.i(TAG, "MGC native feeder moved to dedicated worker thread")
+        PLog.i(TAG, "MGC process-scoped native feeder worker ready")
     }
 
     /**
@@ -954,7 +950,6 @@ class RealtimeStabilizationCoordinator(context: Context) {
             sensorManager.unregisterListener(sensorListener)
             sensorThread?.quitSafely()
             sensorThread = null
-            stopFeederThreadLocked()
             nativeEngine.stop()
             nativeFrameWidth = 0
             nativeFrameHeight = 0
@@ -978,14 +973,9 @@ class RealtimeStabilizationCoordinator(context: Context) {
         }
     }
 
-    private fun stopFeederThreadLocked() {
-        feederHandler?.removeCallbacksAndMessages(null)
-        feederHandler = null
-        feederThread?.quitSafely()
-        feederThread = null
-        feederDrainRequested.set(false)
-        feederDrainScheduled.set(false)
-    }
+    // The feeder HandlerThread is intentionally process-scoped and reused across camera
+    // sessions. Recreating it during a native frame would permit two feeder generations to
+    // overlap while the old JNI call is unwinding.
 
     private fun feedGyroThroughBoundaryLocked() {
         while (pendingGyroSamples.isNotEmpty()) {
