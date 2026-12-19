@@ -3421,16 +3421,10 @@ class Camera2Controller(private val context: Context) {
                     null
                 }
                 val wantsP010 = false
-                var captureFormat = if (ultraProfile != null) {
-                    ultraProfile.rawFormat
-                } else if (rawOutput != null) {
-                    rawOutput.format
-                } else if (isOutputFormatAdvertised(outputCharacteristicsForStreams, ImageFormat.JPEG)) {
-                    ImageFormat.JPEG
-                } else {
-                    // Camera2 YUV fallback for unusual HALs that do not advertise JPEG output.
-                    ImageFormat.YUV_420_888
+                check(isOutputFormatAdvertised(outputCharacteristicsForStreams, ImageFormat.JPEG)) {
+                    "Camera2 JPEG still capture is not advertised for camera $outputCameraIdForStreams"
                 }
+                val captureFormat = ImageFormat.JPEG
                 if (outputPhysicalCameraId != null && isPhysicalOutputProfileFailed(outputPhysicalCameraId, captureFormat)) {
                     val failedPhysicalCameraId = outputPhysicalCameraId
                     PLog.w(
@@ -3444,16 +3438,15 @@ class Camera2Controller(private val context: Context) {
                     outputCameraIdForStreams = openCameraId
                     outputCharacteristicsForStreams = openCharacteristics
                     rawOutput = null
-                    captureFormat = if (isOutputFormatAdvertised(openCharacteristics, ImageFormat.JPEG)) {
-                        ImageFormat.JPEG
-                    } else {
-                        ImageFormat.YUV_420_888
+                    check(isOutputFormatAdvertised(openCharacteristics, ImageFormat.JPEG)) {
+                        "Camera2 JPEG still capture is not advertised for logical camera $openCameraId"
                     }
                 }
-                previewSize = ultraProfile?.previewSize
-                    ?: CameraUtils.getFixedPreviewSize(outputCharacteristicsForStreams, aspectRatio)
+                previewSize = CameraUtils.getFixedPreviewSize(outputCharacteristicsForStreams, aspectRatio)
                 surfaceTexture.setDefaultBufferSize(previewSize.width, previewSize.height)
-                if (ultraProfile == null) previewSurface = createPreviewYuvReader(previewSize).surface
+                // Photo preview is a direct Camera2 SurfaceTexture output. The MGC YUV input
+                // reader is created only for the video EIS+ recording pipeline.
+                previewSurface = Surface(surfaceTexture)
                 val highResolutionProfile = "$outputCameraIdForStreams:$captureFormat"
                 val captureSizeSelection = if (rawOutput != null || ultraProfile != null) {
                     null
