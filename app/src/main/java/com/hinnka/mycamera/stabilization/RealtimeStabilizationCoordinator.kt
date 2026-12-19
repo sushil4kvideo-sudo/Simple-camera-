@@ -200,8 +200,11 @@ class RealtimeStabilizationCoordinator(context: Context) {
         private const val HAL_STABILIZATION_CONFLICT_CONFIRMATION_FRAME_COUNT = 3
         private const val HAL_OPTICAL_CORRECTION_PROBE_FRAME_COUNT = 5
         private const val MIN_OPTICAL_CORRECTION_SAMPLES_PER_FRAME = 2
+        // Keep the seven-frame native look-ahead plus two in-flight frames. The additional
+        // ImageReader slots below provide a small scheduling cushion without reserving a large
+        // 4K YUV buffer queue on devices with tighter graphics/native memory budgets.
         private const val MAX_BUFFERED_STABILIZATION_IMAGES =
-            STABILIZATION_LOOKAHEAD_FRAME_COUNT + 8
+            STABILIZATION_LOOKAHEAD_FRAME_COUNT + 2
         const val STABILIZATION_IMAGE_READER_MAX_IMAGES =
             MAX_BUFFERED_STABILIZATION_IMAGES + 2
     }

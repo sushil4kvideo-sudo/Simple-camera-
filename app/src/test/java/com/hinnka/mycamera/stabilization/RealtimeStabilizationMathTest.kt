@@ -27,6 +27,14 @@ class RealtimeStabilizationMathTest {
     }
 
     @Test
+    fun stabilizationReaderBudgetKeepsNativeLookaheadAndSmallHeadroom() {
+        assertEquals(
+            STABILIZATION_LOOKAHEAD_FRAME_COUNT + 4,
+            RealtimeStabilizationCoordinator.STABILIZATION_IMAGE_READER_MAX_IMAGES,
+        )
+    }
+
+    @Test
     fun rearNinetyDegreeSensorUsesMgcRawGyroOrder() {
         assertTripleEquals(
             Triple(1.0, 2.0, 3.0),
