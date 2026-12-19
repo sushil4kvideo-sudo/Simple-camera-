@@ -1,6 +1,8 @@
 package com.hinnka.mycamera.utils
 
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
 import android.os.Debug
@@ -50,7 +52,18 @@ object CrashDiagnostics {
             previousHandler = previous
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                 try {
-                    writeFatalReport(thread, error)
+                    val report = writeFatalReport(thread, error)
+                    // Best effort: the clipboard service may be unavailable while Android is
+                    // tearing the process down. The report is always persisted first, and the
+                    // log viewer exposes a manual copy action after the next launch.
+                    runCatching {
+                        val clipboard = contextClipboardManager()
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("Photon camera crash diagnosis", report),
+                        )
+                    }.onFailure { clipboardError ->
+                        Log.w(TAG, "Automatic crash report clipboard copy was unavailable", clipboardError)
+                    }
                 } catch (diagnosticError: Throwable) {
                     Log.e(TAG, "Unable to persist fatal crash diagnostics", diagnosticError)
                 } finally {
@@ -122,8 +135,11 @@ object CrashDiagnostics {
         })
     }
 
-    private fun writeFatalReport(thread: Thread, error: Throwable) {
-        val context = applicationContext ?: return
+    private fun contextClipboardManager(): ClipboardManager? =
+        applicationContext?.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+
+    private fun writeFatalReport(thread: Thread, error: Throwable): String {
+        val context = applicationContext ?: return "Crash report unavailable: application context missing."
         val report = buildString {
             appendLine("=== PHOTON CAMERA FATAL CRASH REPORT ===")
             appendLine("Time: ${java.util.Date()}")
@@ -174,7 +190,9 @@ object CrashDiagnostics {
             appendLine("=== PERSISTED RUNTIME LOG ===")
             appendLine(readRuntimeLog(context) ?: "No persisted runtime log is available.")
         }
-        writeAtomically(File(context.filesDir, CRASH_REPORT_NAME), limitReport(report))
+        val boundedReport = limitReport(report)
+        writeAtomically(File(context.filesDir, CRASH_REPORT_NAME), boundedReport)
+        return boundedReport
     }
 
     private fun appendRuntimeLog(file: File, line: String) {
