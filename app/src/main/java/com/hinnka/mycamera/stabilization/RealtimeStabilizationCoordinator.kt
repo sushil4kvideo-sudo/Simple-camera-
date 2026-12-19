@@ -13,6 +13,7 @@ import android.media.Image
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.SizeF
 import androidx.annotation.RequiresApi
 import com.hinnka.mycamera.utils.PLog
@@ -108,6 +109,12 @@ private data class GyroSample(
     val x: Float,
     val y: Float,
     val z: Float,
+)
+
+private data class NativeFrameWork(
+    val generation: Long,
+    val attempt: Long,
+    val input: MgcEisNativeEngine.FrameInput,
 )
 
 private data class DynamicLensIntrinsics(
@@ -254,6 +261,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
     private var resultSequence = 0L
     private var boundaryCount = 0L
     private var nativeFrameAttemptCount = 0L
+    private var nativeGeneration = 0L
     private var currentCaptureRequestGeneration = -1L
     private var captureResultCount = 0L
     private var consecutiveHalStabilizationConflictCount = 0
@@ -769,6 +777,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
     }
 
     private fun resetFeederLocked() {
+        nativeGeneration += 1L
         pendingGyroSamples.clear()
         frameMetadata.clear()
         frameBoundaries.clear()
@@ -912,12 +921,15 @@ class RealtimeStabilizationCoordinator(context: Context) {
         val posted = handler.post {
             try {
                 while (feederDrainRequested.getAndSet(false)) {
-                    synchronized(lock) {
+                    val frameWork = synchronized(lock) {
                         if (activeSessionCount > 0) {
                             feedGyroThroughBoundaryLocked()
                             drainFramesLocked(lastFrameBoundaryNs)
+                        } else {
+                            emptyList()
                         }
                     }
+                    frameWork.forEach(::processNativeFrameWork)
                 }
             } catch (error: Throwable) {
                 handleFeederFailure(error)
@@ -984,8 +996,8 @@ class RealtimeStabilizationCoordinator(context: Context) {
     }
 
     /** Literal control flow of htd.e(long), including its one-second dead-source escape. */
-    private fun drainFramesLocked(currentBoundaryNs: Long) {
-        if (currentBoundaryNs <= 0L || frameBoundaries.size <= 1) return
+    private fun drainFramesLocked(currentBoundaryNs: Long): List<NativeFrameWork> {
+        if (currentBoundaryNs <= 0L || frameBoundaries.size <= 1) return emptyList()
         val gyroDead = currentBoundaryNs >= lastProcessedGyroTimestampNs + SOURCE_DEAD_TIMEOUT_NS
         val opticalCorrectionDead = !opticalCorrectionSourceActive ||
             currentBoundaryNs >=
@@ -1010,6 +1022,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
                     "results=$resultSequence",
             )
         }
+        val work = ArrayList<NativeFrameWork>()
         while (frameBoundaries.size > 1) {
             val nextBoundaryNs = frameBoundaries[1]
             if (!gyroDead && lastProcessedGyroTimestampNs < nextBoundaryNs) {
@@ -1047,12 +1060,14 @@ class RealtimeStabilizationCoordinator(context: Context) {
             if (nativeFrameAttemptCount <= 3L || nativeFrameAttemptCount % 30L == 0L) {
                 PLog.i(
                     TAG,
-                    "Calling MGC native processFrame #$nativeFrameAttemptCount for " +
+                    "Queueing MGC native processFrame #$nativeFrameAttemptCount for " +
                         "sensorTs=${metadata.timestampNs}",
                 )
             }
-            val result = nativeEngine.processFrame(
-                MgcEisNativeEngine.FrameInput(
+            work += NativeFrameWork(
+                generation = nativeGeneration,
+                attempt = nativeFrameAttemptCount,
+                input = MgcEisNativeEngine.FrameInput(
                     sensorTimestampNs = metadata.timestampNs,
                     exposureTimeNs = metadata.exposureTimeNs,
                     frameDurationNs = metadata.frameDurationNs,
@@ -1066,14 +1081,41 @@ class RealtimeStabilizationCoordinator(context: Context) {
                     opticallyInverted = metadata.opticallyInverted,
                 ),
             )
-            if (nativeFrameAttemptCount <= 3L || nativeFrameAttemptCount % 30L == 0L) {
-                PLog.i(
-                    TAG,
-                    "MGC native processFrame #$nativeFrameAttemptCount returned " +
-                        (result?.javaClass?.simpleName ?: "pending"),
-                )
+        }
+        return work
+    }
+
+    /** Native projection is deliberately outside the Camera2/coordinator lock. */
+    private fun processNativeFrameWork(work: NativeFrameWork) {
+        val startedAtNs = SystemClock.elapsedRealtimeNanos()
+        val result = nativeEngine.processFrame(work.input)
+        val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000.0
+        if (work.attempt <= 3L || work.attempt % 30L == 0L || elapsedMs >= 25.0) {
+            PLog.i(
+                TAG,
+                "MGC native processFrame #${work.attempt} finished in ${elapsedMs}ms, " +
+                    (result?.javaClass?.simpleName ?: "pending"),
+            )
+        }
+        if (elapsedMs >= 33.0) {
+            PLog.w(
+                TAG,
+                "MGC native frame exceeded a 30fps frame budget: " +
+                    "attempt=${work.attempt}, elapsedMs=${elapsedMs}",
+            )
+        }
+        if (result != null) {
+            synchronized(lock) {
+                if (activeSessionCount > 0 && nativeGeneration == work.generation) {
+                    appendNativeResultLocked(result)
+                } else {
+                    PLog.d(
+                        TAG,
+                        "Discarded stale MGC native result: attempt=${work.attempt}, " +
+                            "workGeneration=${work.generation}, currentGeneration=$nativeGeneration",
+                    )
+                }
             }
-            if (result != null) appendNativeResultLocked(result)
         }
     }
 
