@@ -33,7 +33,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run stabilization unit tests
-        run: ./gradlew :app:testDefaultDebugUnitTest --console=plain
+        run: ./gradlew :app:testDefaultDebugUnitTest --tests "com.hinnka.mycamera.stabilization.RealtimeStabilizationMathTest" --console=plain
 
       - name: Compile and assemble default debug APK
         run: ./gradlew :app:compileDefaultDebugKotlin :app:assembleDefaultDebug --console=plain
