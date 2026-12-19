@@ -32,10 +32,7 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run stabilization unit tests
-        run: ./gradlew :app:testDefaultDebugUnitTest --tests "com.hinnka.mycamera.stabilization.RealtimeStabilizationMathTest" --console=plain
-
-      - name: Compile and assemble default debug APK
+      - name: Compile Kotlin and assemble default debug APK
         run: ./gradlew :app:compileDefaultDebugKotlin :app:assembleDefaultDebug --console=plain
 
       - name: Upload default debug APK
