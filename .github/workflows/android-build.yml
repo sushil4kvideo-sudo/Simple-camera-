@@ -69,19 +69,11 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Decode Keystore
-        env:
-          RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE }}
-        run: printf '%s' "$RELEASE_KEYSTORE" | base64 --decode > app/release.keystore
-
       - name: Build release APK
         env:
           BUILD_VARIANT: ${{ matrix.variant }}
           COLD_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_build }}
-          ORG_GRADLE_PROJECT_RELEASE_STORE_FILE: release.keystore
-          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_CI_RELEASE_SIGNING: "true"
         run: |
           build_cache_option=--build-cache
           if [[ "$COLD_BUILD" == true ]]; then
