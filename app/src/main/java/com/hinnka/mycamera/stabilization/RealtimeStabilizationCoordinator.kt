@@ -261,6 +261,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
     private var resultSequence = 0L
     private var boundaryCount = 0L
     private var nativeFrameAttemptCount = 0L
+    private var droppedStaleImageCount = 0L
     private var nativeGeneration = 0L
     private var currentCaptureRequestGeneration = -1L
     private var captureResultCount = 0L
@@ -640,10 +641,33 @@ class RealtimeStabilizationCoordinator(context: Context) {
                 height = image.height,
                 pendingSessionIds = activeSessions.keys.toMutableSet(),
             )
-            // ImageReader bounds the number of physical images. Preserve each recording
-            // consumer's FIFO lease; if it falls behind, reader capacity applies backpressure
-            // instead of evicting images whose timestamped results are still needed.
+            // Keep only a bounded recent-frame window. Older, not-yet-consumed frames are
+            // dropped rather than holding ImageReader leases until the camera producer stalls.
+            trimStaleBufferedImagesLocked()
             onFrameBoundaryLocked(timestampNs)
+        }
+    }
+
+    private fun trimStaleBufferedImagesLocked() {
+        while (bufferedImages.size > MAX_BUFFERED_STABILIZATION_IMAGES) {
+            val oldest = bufferedImages.firstEntry() ?: return
+            val timestampNs = oldest.key
+            val buffered = oldest.value
+            bufferedImages.remove(timestampNs, buffered)
+            // A boundary not yet sent to native can be discarded together with its metadata.
+            // Already queued native work is rejected by processNativeFrameWork's image check.
+            frameBoundaries.remove(timestampNs)
+            frameMetadata.remove(timestampNs)
+            retireBufferedImageLocked(buffered)
+            droppedStaleImageCount += 1L
+            if (droppedStaleImageCount <= 3L || droppedStaleImageCount % 30L == 0L) {
+                PLog.w(
+                    TAG,
+                    "Dropped stale EIS YUV frame to keep real-time latency bounded: " +
+                        "count=$droppedStaleImageCount, ts=$timestampNs, " +
+                        "buffered=${bufferedImages.size}/$MAX_BUFFERED_STABILIZATION_IMAGES",
+                )
+            }
         }
     }
 
@@ -1081,6 +1105,19 @@ class RealtimeStabilizationCoordinator(context: Context) {
 
     /** Native projection is deliberately outside the Camera2/coordinator lock. */
     private fun processNativeFrameWork(work: NativeFrameWork) {
+        val stillBuffered = synchronized(lock) {
+            activeSessionCount > 0 &&
+                nativeGeneration == work.generation &&
+                bufferedImages.containsKey(work.input.sensorTimestampNs)
+        }
+        if (!stillBuffered) {
+            PLog.d(
+                TAG,
+                "Skipped stale MGC native frame before JNI: attempt=${work.attempt}, " +
+                    "sensorTs=${work.input.sensorTimestampNs}",
+            )
+            return
+        }
         val startedAtNs = SystemClock.elapsedRealtimeNanos()
         val result = nativeEngine.processFrame(work.input)
         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - startedAtNs) / 1_000_000.0
@@ -1100,7 +1137,9 @@ class RealtimeStabilizationCoordinator(context: Context) {
         }
         if (result != null) {
             synchronized(lock) {
-                if (activeSessionCount > 0 && nativeGeneration == work.generation) {
+                if (activeSessionCount > 0 && nativeGeneration == work.generation &&
+                    bufferedImages.containsKey(work.input.sensorTimestampNs)
+                ) {
                     appendNativeResultLocked(result)
                 } else {
                     PLog.d(
