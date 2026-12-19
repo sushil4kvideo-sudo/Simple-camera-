@@ -3691,7 +3691,6 @@ object GalleryManager {
                     photoId = photoId,
                     image = image,
                     shouldAutoSave = shouldAutoSave,
-                    photoProcessor = photoProcessor,
                     photoQuality = photoQuality,
                 )
             }
@@ -3751,7 +3750,6 @@ object GalleryManager {
         photoId: String,
         image: SafeImage,
         shouldAutoSave: Boolean,
-        photoProcessor: PhotoProcessor,
         photoQuality: Int,
     ) = withContext(Dispatchers.IO) {
         try {
@@ -3790,21 +3788,42 @@ object GalleryManager {
             val metadata = loadMetadata(context, photoId)
                 ?: throw IOException("Photo metadata is unavailable for $photoId")
             markProcessingPhotoDisplayReady(photoId, photoFile, metadata)
-            updateThumbnail(context, photoId, photoProcessor, metadata)
 
+            // preparePhoto() already published the viewfinder thumbnail. Do not run PhotoProcessor,
+            // RAW demosaic, HDR, denoise, or GPU effects for this direct Camera2 JPEG.
             if (shouldAutoSave) {
-                val exported = exportPhoto(
-                    context = context,
-                    id = photoId,
-                    photoProcessor = photoProcessor,
-                    metadata = metadata,
-                    sharpeningValue = 0f,
-                    noiseReductionValue = 0f,
-                    chromaNoiseReductionValue = 0f,
-                    photoQuality = photoQuality,
-                )
-                if (!exported) {
-                    PLog.e(TAG, "Camera2 JPEG saved internally but automatic export failed: $photoId")
+                val dateTaken = metadata.dateTaken ?: System.currentTimeMillis()
+                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(dateTaken))
+                val exportName = "PhotonCamera_${timestamp}.jpg"
+                val exportTemp = File(context.cacheDir, "camera2_export_${System.nanoTime()}.jpg")
+                try {
+                    photoFile.copyTo(exportTemp, overwrite = true)
+                    ExifWriter.writeExif(
+                        exportTemp,
+                        metadata.toCaptureInfo().copy(
+                            imageWidth = metadata.width,
+                            imageHeight = metadata.height,
+                        ),
+                    )
+                    val destination = resolvePhotoExportDestination(context)
+                    val uri = exportFileToConfiguredPhotoStorage(
+                        context = context,
+                        destination = destination,
+                        collectionUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        displayName = exportName,
+                        mimeType = "image/jpeg",
+                        sourceFile = exportTemp,
+                        dateTaken = dateTaken,
+                    )
+                    if (uri != null) {
+                        updateMetadata(context, photoId) { current ->
+                            current.copy(exportedUris = current.exportedUris + uri.toString())
+                        }
+                    } else {
+                        PLog.e(TAG, "Camera2 JPEG automatic export failed: $photoId")
+                    }
+                } finally {
+                    exportTemp.delete()
                 }
             }
             PLog.i(TAG, "Saved direct Camera2 JPEG: $photoId (${photoFile.length()} bytes)")
