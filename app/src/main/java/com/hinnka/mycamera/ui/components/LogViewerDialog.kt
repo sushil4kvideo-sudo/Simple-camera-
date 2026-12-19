@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -163,7 +162,7 @@ private fun LogViewerHeader(
                 )
             ) {
                 Icon(
-                    imageVector = Icons.Default.ContentCopy,
+                    imageVector = AppIcons.ContentCopy,
                     contentDescription = "Copy full crash diagnosis",
                     tint = Color(0xFF64B5F6)
                 )
