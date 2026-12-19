@@ -863,10 +863,20 @@ class RealtimeStabilizationCoordinator(context: Context) {
         activeSessionCount = 0
         resetFeederLocked()
         dispatchFrameReadyCallbacksLocked(frameReadyCallbacks)
-        try {
-            onEnhancedStabilizationUnavailable?.invoke()
-        } catch (error: RuntimeException) {
-            PLog.w(TAG, "MGC unavailable callback failed: ${error.message}")
+        dispatchEnhancedStabilizationUnavailableLocked()
+    }
+
+    private fun dispatchEnhancedStabilizationUnavailableLocked() {
+        val callback = onEnhancedStabilizationUnavailable ?: return
+        val posted = feederHandler?.post {
+            try {
+                callback.invoke()
+            } catch (error: RuntimeException) {
+                PLog.w(TAG, "MGC unavailable callback failed: ${error.message}")
+            }
+        } ?: false
+        if (!posted) {
+            PLog.w(TAG, "MGC unavailable notification could not be queued")
         }
     }
 
