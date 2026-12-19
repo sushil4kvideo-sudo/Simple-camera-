@@ -1,6 +1,8 @@
 name: Android Release Build
 
 on:
+  pull_request:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -14,6 +16,28 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    name: Camera2 debug compile
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Amazon Corretto 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'corretto'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Compile and assemble debug APK
+        run: ./gradlew :app:compileDefaultDebugKotlin :app:assembleDefaultDebug --console=plain
+
   build:
     name: Build ${{ matrix.channel }} release
     runs-on: ubuntu-latest
