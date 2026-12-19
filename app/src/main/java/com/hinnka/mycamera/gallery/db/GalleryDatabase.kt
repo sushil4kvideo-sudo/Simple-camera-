@@ -8,7 +8,7 @@ import com.hinnka.mycamera.raw.RawToneMappingParameters
 
 @Database(
     entities = [GalleryMediaEntity::class],
-    version = 57,
+    version = 58,
     exportSchema = false
 )
 @androidx.room.TypeConverters(GalleryConverters::class)
@@ -913,6 +913,113 @@ abstract class GalleryDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Some development builds shipped GalleryDatabase version 57 before the OPPO
+         * vignette column was consistently present. Room does not rerun 56->57 for an
+         * already-version-57 file, so version 58 repairs that schema in-place.
+         */
+        private val MIGRATION_57_58 = object : androidx.room.migration.Migration(57, 58) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                val columnName = "rawOppoMasterVignetteEnabled"
+                var found = false
+                var foundType = ""
+                var foundNotNull = false
+                var foundDefault: String? = null
+
+                db.query("PRAGMA table_info(`gallery_media`)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    val typeIndex = cursor.getColumnIndexOrThrow("type")
+                    val notNullIndex = cursor.getColumnIndexOrThrow("notnull")
+                    val defaultIndex = cursor.getColumnIndexOrThrow("dflt_value")
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(nameIndex) == columnName) {
+                            found = true
+                            foundType = cursor.getString(typeIndex).uppercase()
+                            foundNotNull = cursor.getInt(notNullIndex) != 0
+                            foundDefault = if (cursor.isNull(defaultIndex)) {
+                                null
+                            } else {
+                                cursor.getString(defaultIndex)
+                            }
+                            break
+                        }
+                    }
+                }
+
+                val normalizedDefault = foundDefault
+                    ?.replace("(", "")
+                    ?.replace(")", "")
+                    ?.trim()
+                if (!found) {
+                    db.execSQL(
+                        "ALTER TABLE `gallery_media` ADD COLUMN `$columnName` " +
+                            "INTEGER NOT NULL DEFAULT 1"
+                    )
+                    return
+                }
+
+                if (foundType == "INTEGER" && foundNotNull && normalizedDefault == "1") {
+                    return
+                }
+
+                // If an older v57 build created the column with an incompatible declaration,
+                // rebuild only its definition while copying every gallery row and all indices.
+                val columnNames = mutableListOf<String>()
+                val definitions = mutableListOf<String>()
+                db.query("PRAGMA table_info(`gallery_media`)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    val typeIndex = cursor.getColumnIndexOrThrow("type")
+                    val notNullIndex = cursor.getColumnIndexOrThrow("notnull")
+                    val defaultIndex = cursor.getColumnIndexOrThrow("dflt_value")
+                    val primaryKeyIndex = cursor.getColumnIndexOrThrow("pk")
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameIndex)
+                        val quotedName = "`${name.replace("`", "``")}`"
+                        columnNames += quotedName
+                        definitions += if (name == columnName) {
+                            "`$columnName` INTEGER NOT NULL DEFAULT 1"
+                        } else {
+                            buildString {
+                                append(quotedName).append(' ').append(cursor.getString(typeIndex))
+                                if (cursor.getInt(notNullIndex) != 0) append(" NOT NULL")
+                                if (!cursor.isNull(defaultIndex)) {
+                                    append(" DEFAULT ").append(cursor.getString(defaultIndex))
+                                }
+                                if (cursor.getInt(primaryKeyIndex) != 0) append(" PRIMARY KEY")
+                            }
+                        }
+                    }
+                }
+
+                val indices = mutableListOf<String>()
+                db.query(
+                    "SELECT sql FROM sqlite_master WHERE type = 'index' " +
+                        "AND tbl_name = 'gallery_media' AND sql IS NOT NULL"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) indices += cursor.getString(0)
+                }
+
+                val expressions = columnNames.map { quoted ->
+                    if (quoted == "`$columnName`") {
+                        "CASE WHEN LOWER(CAST(COALESCE($quoted, 1) AS TEXT)) " +
+                            "IN ('1', 'true', 'yes') THEN 1 ELSE 0 END"
+                    } else {
+                        quoted
+                    }
+                }
+                db.execSQL(
+                    "CREATE TABLE `gallery_media_v58` (${definitions.joinToString(", ")})"
+                )
+                db.execSQL(
+                    "INSERT INTO `gallery_media_v58` (${columnNames.joinToString(", ")}) " +
+                        "SELECT ${expressions.joinToString(", ")} FROM `gallery_media`"
+                )
+                db.execSQL("DROP TABLE `gallery_media`")
+                db.execSQL("ALTER TABLE `gallery_media_v58` RENAME TO `gallery_media`")
+                indices.forEach(db::execSQL)
+            }
+        }
+
         fun getInstance(context: Context): GalleryDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -976,7 +1083,8 @@ abstract class GalleryDatabase : RoomDatabase() {
                         MIGRATION_53_54,
                         MIGRATION_54_55,
                         MIGRATION_55_56,
-                        MIGRATION_56_57
+                        MIGRATION_56_57,
+                        MIGRATION_57_58
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(false)
                     .fallbackToDestructiveMigration(false)

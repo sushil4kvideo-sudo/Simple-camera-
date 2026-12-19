@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   verify:
-    name: Compile, test and build one default debug APK
+    name: Compile and build one optimized default release APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,14 +32,24 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Compile Kotlin and assemble default debug APK
-        run: ./gradlew :app:compileDefaultDebugKotlin :app:assembleDefaultDebug --console=plain
+      # Sign this CI-only release artifact with the repository's debug key.
+      # Release minification and resource shrinking remain enabled.
+      - name: Compile Kotlin and assemble optimized default release APK
+        env:
+          ORG_GRADLE_PROJECT_RELEASE_STORE_FILE: debug.keystore
+          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: android
+          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: androiddebugkey
+          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: android
+        run: ./gradlew :app:compileDefaultReleaseKotlin :app:assembleDefaultRelease --console=plain
 
-      - name: Upload default debug APK
+      - name: Report APK file size
+        run: ls -lh app/build/outputs/apk/default/release/*.apk
+
+      - name: Upload optimized default release APK
         uses: actions/upload-artifact@v4
         with:
-          name: simple-camera-default-debug-apk
-          path: app/build/outputs/apk/default/debug/*.apk
+          name: simple-camera-default-release-apk
+          path: app/build/outputs/apk/default/release/*.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
