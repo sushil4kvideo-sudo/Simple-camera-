@@ -3798,13 +3798,8 @@ object GalleryManager {
                 val exportTemp = File(context.cacheDir, "camera2_export_${System.nanoTime()}.jpg")
                 try {
                     photoFile.copyTo(exportTemp, overwrite = true)
-                    ExifWriter.writeExif(
-                        exportTemp,
-                        metadata.toCaptureInfo().copy(
-                            imageWidth = metadata.width,
-                            imageHeight = metadata.height,
-                        ),
-                    )
+                    // Keep the camera-produced EXIF block intact: JPEG_ORIENTATION may be
+                    // represented either by rotated pixels or by the EXIF orientation flag.
                     val destination = resolvePhotoExportDestination(context)
                     val uri = exportFileToConfiguredPhotoStorage(
                         context = context,
