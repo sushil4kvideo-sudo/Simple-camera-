@@ -12,7 +12,6 @@ import com.hinnka.mycamera.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**

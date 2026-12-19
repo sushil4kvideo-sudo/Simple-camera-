@@ -30,10 +30,11 @@ class MyCameraApplication : Application() {
         super.onCreate()
         StartupTrace.mark("Application.onCreate start")
         instance = this
-        CrashDiagnostics.install(this)
         StartupTrace.measure("BuglyHelper.init") {
             BuglyHelper.init(this)
         }
+        // Install after Bugly so this handler can persist/copy the report, then delegate to Bugly.
+        CrashDiagnostics.install(this)
         val contentRepository = ContentRepository.getInstance(this)
         StartupTrace.measure("ContentRepository.initialize") {
             contentRepository.initialize()
