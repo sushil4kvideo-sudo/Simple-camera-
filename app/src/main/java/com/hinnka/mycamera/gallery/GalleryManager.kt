@@ -3691,7 +3691,6 @@ object GalleryManager {
                     photoId = photoId,
                     image = image,
                     shouldAutoSave = shouldAutoSave,
-                    photoQuality = photoQuality,
                 )
             }
 
@@ -3750,7 +3749,6 @@ object GalleryManager {
         photoId: String,
         image: SafeImage,
         shouldAutoSave: Boolean,
-        photoQuality: Int,
     ) = withContext(Dispatchers.IO) {
         try {
             val plane = image.image.planes.firstOrNull()
