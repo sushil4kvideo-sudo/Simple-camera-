@@ -650,7 +650,7 @@ class RealtimeStabilizationCoordinator(context: Context) {
 
     private fun trimStaleBufferedImagesLocked() {
         while (bufferedImages.size > MAX_BUFFERED_STABILIZATION_IMAGES) {
-            val oldest = bufferedImages.firstEntry() ?: return
+            val oldest = bufferedImages.entries.firstOrNull() ?: return
             val timestampNs = oldest.key
             val buffered = oldest.value
             bufferedImages.remove(timestampNs, buffered)
