@@ -1117,16 +1117,16 @@ class RealtimeStabilizationCoordinator(context: Context) {
         val pending = callbacks.filterNotNull()
         if (pending.isEmpty()) return
         val handler = feederHandler
-        if (handler == null || !handler.post {
-                pending.forEach { callback ->
-                    try {
-                        callback.invoke()
-                    } catch (error: RuntimeException) {
-                        PLog.w(TAG, "MGC frame-ready callback failed: ${error.message}")
-                    }
+        val posted = handler?.post {
+            pending.forEach { callback ->
+                try {
+                    callback.invoke()
+                } catch (error: RuntimeException) {
+                    PLog.w(TAG, "MGC frame-ready callback failed: ${error.message}")
                 }
             }
-        ) {
+        } ?: false
+        if (!posted) {
             PLog.w(TAG, "MGC frame-ready notification could not be queued")
         }
     }
