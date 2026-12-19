@@ -54,6 +54,8 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("debug")
+            // Keep Kotlin/Java debugging and stack traces, but do not package native debug symbols.
+            isJniDebuggable = false
         }
         release {
             isMinifyEnabled = true
