@@ -1,6 +1,8 @@
 name: Android Default APK Build
 
 on:
+  push:
+    branches: [camera2-simple-photo-mgc-eis-video-only]
   pull_request:
     branches: [main]
   release:
